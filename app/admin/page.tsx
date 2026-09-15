@@ -39,6 +39,7 @@ import {
   uploadMenuImage,
   adminGetSettings,
   adminUpdateSettings,
+  adminDeleteHistory,
   type AdminOrder,
 } from "@/lib/supabase";
 import type { MenuItem } from "@/lib/menu";
@@ -102,6 +103,16 @@ export default function AdminPage() {
       // ignore
     }
   }, [token]);
+
+  async function handleDeleteHistory(orderId?: string | null) {
+    if (!token) return;
+    try {
+      await adminDeleteHistory(token, orderId ?? null);
+      await loadHistory();
+    } catch {
+      // non-fatal
+    }
+  }
 
   useEffect(() => {
     if (!token) return;
@@ -194,7 +205,9 @@ export default function AdminPage() {
       {tab === "orders" && (
         <OrdersTab pending={pending} active={active} token={token} onChanged={loadOrders} />
       )}
-      {tab === "history" && <HistoryTab history={history} />}
+      {tab === "history" && (
+        <HistoryTab history={history} onDelete={handleDeleteHistory} />
+      )}
       {tab === "menu" && <MenuTab token={token} menu={menu} setMenu={setMenu} />}
       {tab === "settings" && (
         <SettingsTab token={token} settings={shopSettings} setSettings={setShopSettings} />
@@ -328,10 +341,17 @@ function OrdersTab({
 
 // ---------------- History ----------------
 
-function HistoryTab({ history }: { history: AdminOrder[] }) {
+function HistoryTab({
+  history,
+  onDelete,
+}: {
+  history: AdminOrder[];
+  onDelete: (orderId?: string | null) => Promise<void> | void;
+}) {
   const revenue = history
     .filter((o) => o.status === "delivered")
     .reduce((s, o) => s + o.total_amount, 0);
+  const [deletingAll, setDeletingAll] = useState(false);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
@@ -349,21 +369,49 @@ function HistoryTab({ history }: { history: AdminOrder[] }) {
           No completed or declined orders in the last 7 days.
         </p>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {history.map((o) => (
-            <OrderCard
-              key={o.id}
-              order={o}
-              accent={o.status === "cancelled" ? "declined" : "done"}
+        <>
+          <div className="mb-4 flex items-center justify-end">
+            <button
+              onClick={async () => {
+                if (!confirm("Delete the ENTIRE order history? This cannot be undone.")) return;
+                setDeletingAll(true);
+                await onDelete(null);
+                setDeletingAll(false);
+              }}
+              disabled={deletingAll}
+              className="flex items-center gap-1.5 rounded-full border border-destructive px-4 py-2 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
             >
-              <p className="text-center text-xs text-muted-foreground">
-                {o.status === "delivered"
-                  ? `Delivered · ${new Date(o.status_updated_at).toLocaleString("en-IN")}`
-                  : `Declined · ${o.cancelled_at ? new Date(o.cancelled_at).toLocaleString("en-IN") : ""}`}
-              </p>
-            </OrderCard>
-          ))}
-        </div>
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {deletingAll ? "Deleting…" : "Delete all history"}
+            </button>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {history.map((o) => (
+              <OrderCard
+                key={o.id}
+                order={o}
+                accent={o.status === "cancelled" ? "declined" : "done"}
+              >
+                <p className="text-center text-xs text-muted-foreground">
+                  {o.status === "delivered"
+                    ? `Delivered · ${new Date(o.status_updated_at).toLocaleString("en-IN")}`
+                    : `Declined · ${o.cancelled_at ? new Date(o.cancelled_at).toLocaleString("en-IN") : ""}`}
+                </p>
+                <button
+                  onClick={() => {
+                    if (confirm(`Delete order #${o.id.slice(0, 8)} from history?`)) {
+                      onDelete(o.id);
+                    }
+                  }}
+                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-full border border-border py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-destructive hover:text-destructive"
+                >
+                  <Trash2 className="h-3 w-3" aria-hidden="true" />
+                  Delete from history
+                </button>
+              </OrderCard>
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

@@ -359,6 +359,24 @@ export default function CartDrawer() {
                 Track my order
               </button>
             )}
+            {!identityPhone && (
+              <div className="w-full max-w-xs rounded-2xl border border-border bg-card p-3 text-center">
+                <p className="text-sm font-semibold text-foreground">Did you order before?</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  See your orders from the last 24 hours.
+                </p>
+                <button
+                  onClick={() => {
+                    setTrackPhone("");
+                    setTrackResults(null);
+                    setStep("track");
+                  }}
+                  className="mt-2 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+                >
+                  Yes, find my orders
+                </button>
+              </div>
+            )}
             <button
               onClick={handleClose}
               className="rounded-full border border-border px-5 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
@@ -455,19 +473,17 @@ export default function CartDrawer() {
                   >
                     {mode ? `Checkout · ${MODE_META[mode].label}` : "Select a mode first"}
                   </button>
-                  {(identityPhone || trackResults) && (
-                    <button
-                      onClick={() => {
-                        setTrackPhone(identityPhone ?? "");
-                        setTrackResults(null);
-                        setStep("track");
-                        handleTrack(identityPhone ?? undefined);
-                      }}
-                      className="w-full rounded-full border border-border py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
-                    >
-                      Track my orders
-                    </button>
-                  )}
+                  <button
+                    onClick={() => {
+                      setTrackPhone(identityPhone ?? "");
+                      setTrackResults(null);
+                      setStep("track");
+                      if (identityPhone) handleTrack(identityPhone ?? undefined);
+                    }}
+                    className="w-full rounded-full border border-border py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
+                  >
+                    Did you order before? View your orders (24h)
+                  </button>
                 </div>
               ) : (
                 <div className="space-y-3">

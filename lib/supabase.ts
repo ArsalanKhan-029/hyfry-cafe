@@ -265,22 +265,82 @@ export async function adminDeleteItem(token: string, id: string): Promise<void> 
 }
 
 /**
- * Upload a menu image (admin only) via the server-side API route.
- * The browser can't call Supabase Storage directly with the admin token in
- * custom headers reliably, so the server validates the token and uploads.
+ * Delete order history (completed/cancelled orders only).
+ * Pass an orderId to delete one entry, or null to clear the whole history.
+ * Returns the number of orders deleted.
+ */
+export async function adminDeleteHistory(
+  token: string,
+  orderId?: string | null
+): Promise<number> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { data, error } = await supabase.rpc("admin_delete_history", {
+    p_token: token,
+    p_order_id: orderId ?? null,
+  });
+  if (error) throw new Error(error.message);
+  return Number(data ?? 0);
+}
+
+/**
+ * Upload a menu image (admin only).
+ * Tries a direct browser → Supabase Storage upload first (the storage RLS
+ * policy authorizes via the x-admin-token header). Falls back to the
+ * server-side route if the direct attempt fails.
  */
 export async function uploadMenuImage(
   adminToken: string,
   file: File
 ): Promise<string> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (url && key) {
+    try {
+      return await uploadImageDirect(url, key, adminToken, file);
+    } catch {
+      // fall through to server-side upload
+    }
+  }
+  return uploadImageViaServer(adminToken, file);
+}
+
+async function uploadImageDirect(
+  baseUrl: string,
+  anonKey: string,
+  adminToken: string,
+  file: File
+): Promise<string> {
+  const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+  const path = `items/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+
+  const res = await fetch(`${baseUrl}/storage/v1/object/menu-images/${path}`, {
+    method: "POST",
+    headers: {
+      apikey: anonKey,
+      Authorization: `Bearer ${anonKey}`,
+      "x-admin-token": adminToken,
+      "x-upsert": "false",
+      "Content-Type": file.type || "application/octet-stream",
+    },
+    body: file,
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(detail || `Upload failed (${res.status})`);
+  }
+  return `${baseUrl}/storage/v1/object/public/menu-images/${path}`;
+}
+
+async function uploadImageViaServer(
+  adminToken: string,
+  file: File
+): Promise<string> {
+  const fd = new FormData();
+  fd.append("file", file);
   const res = await fetch("/api/admin-upload", {
     method: "POST",
     headers: { "x-admin-token": adminToken },
-    body: (() => {
-      const fd = new FormData();
-      fd.append("file", file);
-      return fd;
-    })(),
+    body: fd,
   });
   const data = (await res.json()) as { url?: string; error?: string };
   if (!res.ok || !data.url) {

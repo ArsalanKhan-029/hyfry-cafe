@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Only image files are allowed" }, { status: 400 });
     }
 
-    const url = await uploadMenuImage(UPLOAD_BUCKET, file);
+    const url = await uploadMenuImage(UPLOAD_BUCKET, file, token);
     return NextResponse.json({ url });
   } catch (e) {
     console.error("menu image upload failed:", e);

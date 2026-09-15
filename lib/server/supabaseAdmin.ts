@@ -19,13 +19,19 @@ export async function adminValidateToken(token: string): Promise<boolean> {
 }
 
 /** Upload a menu image from the server side. Returns its public URL. */
-export async function uploadMenuImage(bucket: string, file: File): Promise<string> {
+export async function uploadMenuImage(
+  bucket: string,
+  file: File,
+  adminToken: string
+): Promise<string> {
   if (!serverSupabase) throw new Error("Supabase is not configured");
   const ext = file.name.split(".").pop()?.toLowerCase() || "png";
   const path = `items/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
   const { error } = await serverSupabase.storage.from(bucket).upload(path, file, {
     contentType: file.type,
+    // Storage RLS authorizes uploads via this header — it MUST be forwarded.
+    headers: { "x-admin-token": adminToken },
   });
   if (error) throw new Error(error.message);
 
