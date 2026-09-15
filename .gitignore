@@ -9,3 +9,7 @@ server.log
 .env*.local
 .freebuff
 public/menu/uploaded
+
+.vercel
+.env*
+!.env.example

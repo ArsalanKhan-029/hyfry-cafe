@@ -2,8 +2,11 @@
 
 import { Leaf, Star, Clock } from "lucide-react";
 import Image from "next/image";
+import { useStore } from "@/components/StoreContext";
 
 export default function Hero() {
+  const { settings } = useStore();
+  const heroSrc = settings.hero_image_url || "/menu/hero-spread.png";
   return (
     <section className="relative overflow-hidden">
       <div className="mx-auto grid max-w-6xl items-center gap-8 px-4 py-10 sm:px-6 sm:py-16 md:grid-cols-2">
@@ -47,10 +50,11 @@ export default function Hero() {
         <div className="relative">
           <div className="relative aspect-square overflow-hidden rounded-[2rem] border border-border shadow-xl">
             <Image
-              src="/menu/hero-spread.png"
+              src={heroSrc}
               alt="An assortment of HYFRY snacks including burgers, wraps, momos and fries"
               fill
               priority
+              unoptimized={Boolean(settings.hero_image_url)}
               sizes="(min-width: 768px) 50vw, 100vw"
               className="object-cover"
             />
