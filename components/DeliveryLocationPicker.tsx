@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { MapPin, Navigation, Loader2, AlertTriangle } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { MapPin, Navigation, Loader2, AlertTriangle, Lock } from "lucide-react";
 import { estimateDelivery, haversineKm, SHOP, type DeliveryEstimate } from "@/lib/delivery";
 import { useStore } from "@/components/StoreContext";
 
@@ -10,6 +10,8 @@ export type PickedLocation = {
   lng: number;
   accuracy?: number;
 };
+
+type PermState = "unknown" | "granted" | "prompt" | "denied" | "insecure";
 
 export default function DeliveryLocationPicker({
   address,
@@ -33,6 +35,7 @@ export default function DeliveryLocationPicker({
   const [locError, setLocError] = useState<string | null>(null);
   const [tooFar, setTooFar] = useState<number | null>(null);
   const [est, setEst] = useState<DeliveryEstimate | null>(null);
+  const [perm, setPerm] = useState<PermState>("unknown");
 
   const radiusKm = settings.deliveryRadiusKm || 6;
 
@@ -50,13 +53,9 @@ export default function DeliveryLocationPicker({
     onEstimate(e);
   }
 
-  function resolve() {
+  const fetchPosition = useCallback(() => {
     setLocError(null);
     setTooFar(null);
-    if (!("geolocation" in navigator)) {
-      setLocError("Your browser doesn't support location sharing.");
-      return;
-    }
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -72,30 +71,120 @@ export default function DeliveryLocationPicker({
       },
       (err) => {
         setLocating(false);
-        setLocError(
-          err.code === err.PERMISSION_DENIED
-            ? "Location access is mandatory to order. Please allow location and try again."
-            : "Couldn't get your location. Please try again."
-        );
+        if (err.code === err.PERMISSION_DENIED) {
+          // Chrome denies silently when permission was blocked before —
+          // switch to the unblock instructions instead of a dead end.
+          setPerm("denied");
+        } else {
+          setLocError("Couldn't get your location. Please try again.");
+        }
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
     );
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subtotal, radiusKm]);
 
-  // recompute fee preview whenever subtotal changes
+  // Work out the permission situation before the first click.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    // Geolocation only works on https or localhost — on plain http (e.g. a
+    // LAN IP like 192.168.x.x) Chrome blocks it without ever prompting.
+    if (!window.isSecureContext) {
+      setPerm("insecure");
+      return;
+    }
+    if (!("geolocation" in navigator)) return;
+    if (!navigator.permissions?.query) return;
+    navigator.permissions
+      .query({ name: "geolocation" as PermissionName })
+      .then((status) => {
+        setPerm(status.state as PermState);
+        status.onchange = () => setPerm(status.state as PermState);
+      })
+      .catch(() => {
+        /* unsupported — fall back to click-to-ask */
+      });
+  }, []);
+
+  // If the user has already allowed the site, fetch silently — no extra click.
+  useEffect(() => {
+    if (perm === "granted" && !loc && !locating) {
+      fetchPosition();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [perm]);
+
+  // Keep the distance preview fresh as prices change.
   useEffect(() => {
     if (!loc) return;
     evaluate(loc, subtotal);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subtotal, radiusKm]);
 
+  function resolve() {
+    if (perm === "denied" || perm === "insecure") return;
+    fetchPosition();
+  }
+
+  async function recheckPermission() {
+    try {
+      const status = await navigator.permissions.query({
+        name: "geolocation" as PermissionName,
+      });
+      setPerm(status.state as PermState);
+      if (status.state !== "denied") fetchPosition();
+    } catch {
+      fetchPosition();
+    }
+  }
+
   const inputCls =
     "w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/30";
 
   return (
     <div className="space-y-3">
-      {/* location gate */}
-      {!loc ? (
+      {/* insecure context: Chrome blocks geolocation on plain http */}
+      {perm === "insecure" && !loc ? (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-center">
+          <Lock className="mx-auto h-6 w-6 text-amber-600" aria-hidden="true" />
+          <p className="mt-2 text-sm font-semibold text-amber-800">
+            Location needs a secure connection
+          </p>
+          <p className="mt-1 text-xs text-amber-700">
+            You opened this site over <b>http://</b> — Chrome only allows location on{" "}
+            <b>https://</b> or <b>localhost</b>. Open the site via{" "}
+            <b>localhost:3000</b> on this computer, or set up HTTPS to use it on your
+            phone.
+          </p>
+        </div>
+      ) : perm === "denied" && !loc ? (
+        <div className="rounded-2xl border border-red-300 bg-red-50 p-4 text-center">
+          <Lock className="mx-auto h-6 w-6 text-red-600" aria-hidden="true" />
+          <p className="mt-2 text-sm font-semibold text-red-700">
+            Location is blocked for this site
+          </p>
+          <p className="mt-1 text-xs text-red-600">
+            Chrome doesn&apos;t ask again after a block. To fix it:
+          </p>
+          <ol className="mx-auto mt-2 max-w-xs list-decimal space-y-0.5 px-5 text-left text-xs text-red-600">
+            <li>
+              Click the <b>🔒 / tune icon</b> at the left of the address bar
+            </li>
+            <li>
+              Open <b>Location</b> (or Site settings) and set it to <b>Allow</b>
+            </li>
+            <li>Tap the button below</li>
+          </ol>
+          <button
+            type="button"
+            onClick={recheckPermission}
+            className="mt-3 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+          >
+            <Navigation className="h-4 w-4" aria-hidden="true" />
+            I&apos;ve allowed it — try again
+          </button>
+        </div>
+      ) : !loc ? (
         <div className="rounded-2xl border border-primary/40 bg-primary/5 p-4 text-center">
           <MapPin className="mx-auto h-6 w-6 text-primary" aria-hidden="true" />
           <p className="mt-2 text-sm font-semibold text-foreground">

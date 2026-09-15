@@ -23,6 +23,9 @@ import {
   Settings,
   Percent,
   Store,
+  Bell,
+  BellRing,
+  BellOff,
 } from "lucide-react";
 import Image from "next/image";
 import { getCookie, deleteCookie } from "@/lib/device";
@@ -73,6 +76,32 @@ export default function AdminPage() {
   const [menu, setMenu] = useState<MenuItem[]>([]);
   const [tab, setTab] = useState<"orders" | "history" | "menu" | "settings">("orders");
   const [busy, setBusy] = useState(false);
+  const seenOrderIds = useRef<Set<string>>(new Set());
+  const ordersLoadedOnce = useRef(false);
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | "unsupported">(
+    "default"
+  );
+
+  // notification permission state on load
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setNotifPerm(Notification.permission);
+    } else {
+      setNotifPerm("unsupported");
+    }
+  }, []);
+
+  function enableNotifications() {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    Notification.requestPermission().then((p) => {
+      setNotifPerm(p);
+      if (p === "granted") {
+        new Notification("HYFRY Admin", {
+          body: "Notifications on — you'll be alerted for every new order.",
+        });
+      }
+    });
+  }
 
   useEffect(() => {
     const t = getCookie("hyfry_admin");
@@ -85,7 +114,35 @@ export default function AdminPage() {
     if (!token) return;
     setBusy(true);
     try {
-      setOrders(await adminGetOrders(token));
+      const fresh = await adminGetOrders(token);
+      setOrders(fresh);
+
+      // Chrome notification for each newly-arrived pending order
+      // (skipped on the very first load so old pending orders don't spam)
+      const isFirstLoad = !ordersLoadedOnce.current;
+      ordersLoadedOnce.current = true;
+      const newPending = isFirstLoad
+        ? []
+        : fresh.filter((o) => o.status === "pending" && !seenOrderIds.current.has(o.id));
+      for (const o of fresh) seenOrderIds.current.add(o.id);
+      if (
+        newPending.length > 0 &&
+        typeof window !== "undefined" &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        for (const o of newPending) {
+          const items = o.items.map((i) => `${i.qty}× ${i.name}`).join(", ");
+          const n = new Notification("🔔 New order received!", {
+            body: `${o.customer_name} · ₹${o.total_amount} · ${o.order_mode}\n${items}`.slice(0, 240),
+            tag: o.id,
+          });
+          n.onclick = () => {
+            window.focus();
+            n.close();
+          };
+        }
+      }
     } catch {
       deleteCookie("hyfry_admin");
       setToken(null);
@@ -191,6 +248,35 @@ export default function AdminPage() {
             >
               <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} aria-hidden="true" />
             </button>
+            {notifPerm === "default" && (
+              <button
+                onClick={enableNotifications}
+                aria-label="Enable order notifications"
+                title="Get notified in Chrome for every new order"
+                className="flex h-9 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+              >
+                <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Alerts</span>
+              </button>
+            )}
+            {notifPerm === "granted" && (
+              <span
+                title="Order notifications are on"
+                aria-label="Order notifications are on"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-green-500/40 bg-green-500/10 text-green-600"
+              >
+                <BellRing className="h-4 w-4" aria-hidden="true" />
+              </span>
+            )}
+            {notifPerm === "denied" && (
+              <span
+                title="Notifications are blocked in site settings — click the lock icon in the address bar to allow them"
+                aria-label="Notifications blocked"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-muted-foreground"
+              >
+                <BellOff className="h-4 w-4" aria-hidden="true" />
+              </span>
+            )}
             <button
               onClick={handleLogout}
               aria-label="Log out"
