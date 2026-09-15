@@ -332,7 +332,7 @@ async function uploadImageDirect(
       "Content-Type": file.type || "application/octet-stream",
     },
     body: file,
-    signal: AbortSignal.timeout(6000),
+    signal: AbortSignal.timeout(45000),
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => "");

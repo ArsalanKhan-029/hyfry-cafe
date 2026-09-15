@@ -666,12 +666,13 @@ function MenuTab({
     setDrafts((d) => ({ ...d, [id]: { ...draftFor(id), ...patch } }));
   }
 
-  async function handleUpload(id: string, file: File) {
+  async function handleUpload(id: string, file: File, onDone?: (url: string) => void) {
     setError(null);
     setUploadingFor(id);
     try {
       const url = await uploadMenuImage(token, file);
       patchDraft(id, { image_url: url });
+      onDone?.(url);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed");
     } finally {
@@ -845,7 +846,10 @@ function MenuTab({
                 hidden
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) handleUpload("new", f);
+                  if (f)
+                    handleUpload("new", f, (url) =>
+                      setNewItem((n) => (n ? { ...n, image_url: url } : n))
+                    );
                   e.target.value = ""; // allow re-selecting the same file
                 }}
               />
@@ -1011,7 +1015,7 @@ function MenuTab({
               <div className="flex flex-col gap-4 sm:flex-row">
                 <div className="shrink-0">
                   <Image
-                    src={m.image}
+                    src={d.image_url || m.image}
                     alt={m.name}
                     width={72}
                     height={72}
