@@ -296,21 +296,70 @@ export async function uploadMenuImage(
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
+  // Compress in the browser first: phone photos are 2–5 MB, and large bodies
+  // are exactly what flaky networks drop. A ~1600px JPEG is 10–20× smaller.
+  let uploadable: File = file;
+  try {
+    uploadable = await compressImage(file);
+  } catch {
+    /* keep original if compression unsupported */
+  }
+
   if (url && key) {
     try {
-      return await uploadImageDirect(url, key, adminToken, file);
+      return await uploadImageDirect(url, key, adminToken, uploadable);
     } catch (e) {
       errors.push(`direct: ${e instanceof Error ? e.message : "failed"}`);
     }
   }
 
   try {
-    return await uploadImageViaServer(adminToken, file);
+    return await uploadImageViaServer(adminToken, uploadable);
   } catch (e) {
     errors.push(`server: ${e instanceof Error ? e.message : "failed"}`);
   }
 
   throw new Error(`Upload failed (${errors.join(" · ")})`);
+}
+
+/**
+ * Downscale + re-encode an image to max 1600px on the long edge as JPEG q0.82.
+ * Falls back to the original file for unsupported types (or canvas failure).
+ */
+async function compressImage(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
+  if (typeof document === "undefined") return file;
+
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) return file;
+
+  const maxEdge = 1600;
+  const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+  const w = Math.round(bitmap.width * scale);
+  const h = Math.round(bitmap.height * scale);
+  if (scale === 1 && file.size < 400_000) {
+    bitmap.close();
+    return file; // already small enough
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    bitmap.close();
+    return file;
+  }
+  ctx.drawImage(bitmap, 0, 0, w, h);
+  bitmap.close();
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), "image/jpeg", 0.82)
+  );
+  if (!blob || blob.size >= file.size) return file; // no win, keep original
+
+  const base = file.name.replace(/\.[^.]+$/, "") || "image";
+  return new File([blob], `${base}.jpg`, { type: "image/jpeg" });
 }
 
 async function uploadImageDirect(
@@ -319,33 +368,42 @@ async function uploadImageDirect(
   adminToken: string,
   file: File
 ): Promise<string> {
-  const ext = file.name.split(".").pop()?.toLowerCase() || "png";
-  const path = `items/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-
-  const res = await fetch(`${baseUrl}/storage/v1/object/menu-images/${path}`, {
-    method: "POST",
-    headers: {
-      apikey: anonKey,
-      Authorization: `Bearer ${anonKey}`,
-      "x-admin-token": adminToken,
-      "x-upsert": "false",
-      "Content-Type": file.type || "application/octet-stream",
-    },
-    body: file,
-    signal: AbortSignal.timeout(45000),
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    let msg = `Upload failed (${res.status})`;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    // New path each attempt so a rejected object name can't collide.
+    const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+    const path = `items/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
     try {
-      const j = JSON.parse(detail) as { message?: string; error?: string };
-      msg = j.message || j.error || msg;
-    } catch {
-      /* keep default */
+      const res = await fetch(`${baseUrl}/storage/v1/object/menu-images/${path}`, {
+        method: "POST",
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${anonKey}`,
+          "x-admin-token": adminToken,
+          "x-upsert": "false",
+          "Content-Type": file.type || "application/octet-stream",
+        },
+        body: file,
+        signal: AbortSignal.timeout(45000),
+      });
+      if (!res.ok) {
+        const detail = await res.text().catch(() => "");
+        let msg = `Upload failed (${res.status})`;
+        try {
+          const j = JSON.parse(detail) as { message?: string; error?: string };
+          msg = j.message || j.error || msg;
+        } catch {
+          /* keep default */
+        }
+        throw new Error(msg);
+      }
+      return `${baseUrl}/storage/v1/object/public/menu-images/${path}`;
+    } catch (e) {
+      lastError = e;
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
     }
-    throw new Error(msg);
   }
-  return `${baseUrl}/storage/v1/object/public/menu-images/${path}`;
+  throw lastError instanceof Error ? lastError : new Error("failed");
 }
 
 async function uploadImageViaServer(
