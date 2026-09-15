@@ -26,6 +26,7 @@ import {
 } from "@/lib/supabase";
 import { MODE_META } from "@/lib/modes";
 import { discountedPrice } from "@/lib/menu";
+import { isRemoteImage } from "@/components/MenuItemCard";
 import DeliveryLocationPicker, { type PickedLocation } from "@/components/DeliveryLocationPicker";
 import type { DeliveryEstimate } from "@/lib/delivery";
 import { downloadBill } from "@/lib/bill";
@@ -397,6 +398,7 @@ export default function CartDrawer() {
                     alt={item.name}
                     width={64}
                     height={64}
+                    unoptimized={isRemoteImage(item.image)}
                     className="h-16 w-16 rounded-xl object-cover"
                   />
                   <div className="min-w-0 flex-1">

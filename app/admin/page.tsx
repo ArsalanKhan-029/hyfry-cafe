@@ -760,6 +760,7 @@ function MenuTab({
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) handleUpload("new", f);
+                  e.target.value = ""; // allow re-selecting the same file
                 }}
               />
             </div>
@@ -951,6 +952,7 @@ function MenuTab({
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       if (f) handleUpload(m.id, f);
+                      e.target.value = ""; // allow re-selecting the same file
                     }}
                   />
                 </div>
@@ -1374,6 +1376,7 @@ function SettingsTab({
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) handleHeroUpload(f);
+                e.target.value = ""; // allow re-selecting the same file
               }}
             />
           </div>

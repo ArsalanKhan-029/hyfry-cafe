@@ -21,6 +21,11 @@ export function VegBadge({ veg }: { veg: boolean }) {
   );
 }
 
+/** Remote (uploaded) images skip next/image optimization so the server never has to fetch them. */
+export function isRemoteImage(src: string): boolean {
+  return /^https?:\/\//i.test(src);
+}
+
 export default function MenuItemCard({ item }: { item: MenuItem }) {
   const { add, remove, lines, mode } = useStore();
   const line = lines.find((l) => l.item.id === item.id);
@@ -37,6 +42,7 @@ export default function MenuItemCard({ item }: { item: MenuItem }) {
           alt={item.name}
           fill
           sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
+          unoptimized={isRemoteImage(item.image)}
           className="object-cover transition-transform duration-500 group-hover:scale-105"
         />
         {item.badge && (

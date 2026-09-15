@@ -283,25 +283,34 @@ export async function adminDeleteHistory(
 }
 
 /**
- * Upload a menu image (admin only).
- * Tries a direct browser → Supabase Storage upload first (the storage RLS
- * policy authorizes via the x-admin-token header). Falls back to the
- * server-side route if the direct attempt fails.
+ * Upload a menu image (admin only). Tries, in order:
+ *  1. direct browser → Supabase Storage (x-admin-token authorizes via RLS)
+ *  2. server-side route (Supabase storage, or local disk when unreachable)
+ * Throws a readable error if every path fails.
  */
 export async function uploadMenuImage(
   adminToken: string,
   file: File
 ): Promise<string> {
+  const errors: string[] = [];
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
   if (url && key) {
     try {
       return await uploadImageDirect(url, key, adminToken, file);
-    } catch {
-      // fall through to server-side upload
+    } catch (e) {
+      errors.push(`direct: ${e instanceof Error ? e.message : "failed"}`);
     }
   }
-  return uploadImageViaServer(adminToken, file);
+
+  try {
+    return await uploadImageViaServer(adminToken, file);
+  } catch (e) {
+    errors.push(`server: ${e instanceof Error ? e.message : "failed"}`);
+  }
+
+  throw new Error(`Upload failed (${errors.join(" · ")})`);
 }
 
 async function uploadImageDirect(
@@ -323,10 +332,18 @@ async function uploadImageDirect(
       "Content-Type": file.type || "application/octet-stream",
     },
     body: file,
+    signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    throw new Error(detail || `Upload failed (${res.status})`);
+    let msg = `Upload failed (${res.status})`;
+    try {
+      const j = JSON.parse(detail) as { message?: string; error?: string };
+      msg = j.message || j.error || msg;
+    } catch {
+      /* keep default */
+    }
+    throw new Error(msg);
   }
   return `${baseUrl}/storage/v1/object/public/menu-images/${path}`;
 }
@@ -341,6 +358,7 @@ async function uploadImageViaServer(
     method: "POST",
     headers: { "x-admin-token": adminToken },
     body: fd,
+    signal: AbortSignal.timeout(30000),
   });
   const data = (await res.json()) as { url?: string; error?: string };
   if (!res.ok || !data.url) {
