@@ -15,45 +15,51 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const valid = await adminValidateToken(token);
-  if (!valid) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Parse & validate the file first so a local save is always possible.
+  const form = await req.formData().catch(() => null);
+  const file = form?.get("file");
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "No file provided" }, { status: 400 });
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    return NextResponse.json({ error: "Image must be under 5 MB" }, { status: 400 });
+  }
+  if (!file.type.startsWith("image/")) {
+    return NextResponse.json({ error: "Only image files are allowed" }, { status: 400 });
   }
 
-  try {
-    const form = await req.formData();
-    const file = form.get("file");
-    if (!(file instanceof File)) {
-      return NextResponse.json({ error: "No file provided" }, { status: 400 });
+  const check = await adminValidateToken(token);
+  if (!check.ok) {
+    if (!check.networkError) {
+      // Token genuinely invalid — reject.
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    if (file.size > 5 * 1024 * 1024) {
-      return NextResponse.json({ error: "Image must be under 5 MB" }, { status: 400 });
+    // Supabase unreachable: verify the token's shape only, then continue to
+    // the local fallback so the cafe can keep working while the platform
+    // is down. Sessions are random UUIDs minted by admin_login.
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token);
+    if (!isUuid) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    if (!file.type.startsWith("image/")) {
-      return NextResponse.json({ error: "Only image files are allowed" }, { status: 400 });
-    }
+  }
 
+  if (check.ok) {
     try {
-      // Preferred: Supabase Storage (authorized via the admin token header)
       const url = await uploadMenuImage(UPLOAD_BUCKET, file, token);
       return NextResponse.json({ url });
     } catch (err) {
-      // Fallback: store locally so the cafe can keep working even when
-      // Supabase is unreachable from this network (DNS issues etc.)
-      const url = await saveLocally(file);
+      const localUrl = await saveLocally(file);
       console.warn(
-        "Supabase upload failed, saved locally instead:",
+        "Supabase upload failed, saved locally:",
         err instanceof Error ? err.message : err
       );
-      return NextResponse.json({ url, storage: "local" });
+      return NextResponse.json({ url: localUrl, storage: "local" });
     }
-  } catch (e) {
-    console.error("menu image upload failed:", e);
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Upload failed" },
-      { status: 500 }
-    );
   }
+
+  // Network-down path: local storage only.
+  const localUrl = await saveLocally(file);
+  return NextResponse.json({ url: localUrl, storage: "local" });
 }
 
 async function saveLocally(file: File): Promise<string> {

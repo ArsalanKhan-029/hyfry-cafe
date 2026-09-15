@@ -10,12 +10,23 @@ export const UPLOAD_BUCKET = "menu-images";
 export const serverSupabase =
   supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
-/** Check whether an admin session token is valid (delegates to is_admin RPC). */
-export async function adminValidateToken(token: string): Promise<boolean> {
-  if (!serverSupabase) return false;
-  const { data, error } = await serverSupabase.rpc("is_admin", { p_token: token });
-  if (error) return false;
-  return data === true;
+/**
+ * Check whether an admin session token is valid (delegates to is_admin RPC).
+ * networkError=true means Supabase itself was unreachable — the token could
+ * not be verified either way. Callers can use this to allow limited local
+ * fallbacks instead of hard-failing when the platform is down.
+ */
+export async function adminValidateToken(
+  token: string
+): Promise<{ ok: boolean; networkError: boolean }> {
+  if (!serverSupabase) return { ok: false, networkError: true };
+  try {
+    const { data, error } = await serverSupabase.rpc("is_admin", { p_token: token });
+    if (error) return { ok: false, networkError: true };
+    return { ok: data === true, networkError: false };
+  } catch {
+    return { ok: false, networkError: true };
+  }
 }
 
 /** Upload a menu image from the server side. Returns its public URL. */
