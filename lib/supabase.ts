@@ -32,6 +32,25 @@ export async function fetchMenu(): Promise<{ items: DbMenuItem[]; source: "supab
   return { items: data as DbMenuItem[], source: "supabase" };
 }
 
+/** Fetch ALL menu items (including unavailable) — for the admin editor. */
+export async function fetchMenuForAdmin(): Promise<{ items: DbMenuItem[]; source: "supabase" | "local" }> {
+  if (!supabase) return { items: MENU_ITEMS, source: "local" };
+
+  const { data, error } = await supabase
+    .from("menu_items")
+    .select(
+      "id, name, description, price, price_delivery, rating, category, image, badge, veg, available, discount_pickup_dinein, discount_delivery, discount_enabled"
+    )
+    .order("sort_order");
+
+  if (error || !data || data.length === 0) {
+    console.warn("Admin menu fetch failed, using local data:", error?.message);
+    return { items: MENU_ITEMS, source: "local" };
+  }
+
+  return { items: data as DbMenuItem[], source: "supabase" };
+}
+
 export type OrderMode = "pickup" | "delivery" | "dinein";
 
 export type PlaceOrderArgs = {
