@@ -1,0 +1,330 @@
+import { createClient } from "@supabase/supabase-js";
+import { MENU_ITEMS, type MenuItem } from "@/lib/menu";
+import type { ShopSettings } from "@/lib/shop";
+
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+export const supabase =
+  supabaseUrl && supabaseKey
+    ? createClient(supabaseUrl, supabaseKey)
+    : null;
+
+export type DbMenuItem = MenuItem;
+
+/** Fetch the menu from Supabase, falling back to the bundled data on any failure. */
+export async function fetchMenu(): Promise<{ items: DbMenuItem[]; source: "supabase" | "local" }> {
+  if (!supabase) return { items: MENU_ITEMS, source: "local" };
+
+  const { data, error } = await supabase
+    .from("menu_items")
+    .select(
+      "id, name, description, price, price_delivery, rating, category, image, badge, veg, discount_pickup_dinein, discount_delivery, discount_enabled"
+    )
+    .eq("available", true)
+    .order("sort_order");
+
+  if (error || !data || data.length === 0) {
+    console.warn("Menu fetch failed, using local data:", error?.message);
+    return { items: MENU_ITEMS, source: "local" };
+  }
+
+  return { items: data as DbMenuItem[], source: "supabase" };
+}
+
+export type OrderMode = "pickup" | "delivery" | "dinein";
+
+export type PlaceOrderArgs = {
+  customerName: string;
+  phone: string;
+  address: string;
+  items: { id: string; qty: number }[];
+  mode: OrderMode;
+  lat?: number | null;
+  lng?: number | null;
+};
+
+/** Place an order via the `place_order` RPC (server prices + fee engine). */
+export async function placeOrder(opts: PlaceOrderArgs): Promise<{ id: string }> {
+  if (!supabase) throw new Error("Supabase is not configured");
+
+  const { data, error } = await supabase.rpc("place_order", {
+    p_customer_name: opts.customerName,
+    p_phone: opts.phone,
+    p_address: opts.address,
+    p_items: opts.items,
+    p_mode: opts.mode,
+    p_lat: opts.lat ?? null,
+    p_lng: opts.lng ?? null,
+  });
+
+  if (error) throw new Error(error.message);
+  return { id: data as string };
+}
+
+export type TrackedOrder = {
+  id: string;
+  status: string;
+  order_mode: string;
+  total_amount: number;
+  delivery_fee: number;
+  delivery_minutes: number | null;
+  distance_km: number | null;
+  items: { id: string; name: string; price: number; qty: number }[];
+  created_at: string;
+  customer_name?: string;
+};
+
+/** Link this browser/device with a phone number for tracking. */
+export async function linkDevice(phone: string, deviceId: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { error } = await supabase.rpc("link_device", {
+    p_phone: phone,
+    p_device_id: deviceId,
+  });
+  if (error) throw new Error(error.message);
+}
+
+/** Look up active orders for a phone number. */
+export async function getOrdersByPhone(phone: string): Promise<TrackedOrder[]> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { data, error } = await supabase.rpc("get_orders_by_phone", {
+    p_phone: phone,
+  });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as TrackedOrder[];
+}
+
+// ---------------- Admin ----------------
+
+export type AdminOrder = TrackedOrder & {
+  customer_name: string;
+  customer_phone: string;
+  address: string;
+  device_id: string | null;
+  status_updated_at: string;
+  maps_url: string | null;
+  cancelled_at: string | null;
+};
+
+export async function adminLogin(username: string, password: string): Promise<string> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { data, error } = await supabase.rpc("admin_login", {
+    p_username: username,
+    p_password: password,
+  });
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Invalid username or password");
+  return data as string;
+}
+
+export async function adminLogout(token: string): Promise<void> {
+  if (!supabase) return;
+  await supabase.rpc("admin_logout", { p_token: token });
+}
+
+export async function adminGetOrders(token: string): Promise<AdminOrder[]> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { data, error } = await supabase.rpc("admin_get_orders", { p_token: token });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as AdminOrder[];
+}
+
+export async function adminGetHistory(token: string): Promise<AdminOrder[]> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { data, error } = await supabase.rpc("admin_get_history", { p_token: token });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as AdminOrder[];
+}
+
+export async function adminAcceptOrder(token: string, orderId: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { error } = await supabase.rpc("admin_accept_order", {
+    p_token: token,
+    p_order_id: orderId,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function adminDeclineOrder(token: string, orderId: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { error } = await supabase.rpc("admin_decline_order", {
+    p_token: token,
+    p_order_id: orderId,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export type OrderStatus = "confirmed" | "preparing" | "out_for_delivery" | "delivered";
+
+export async function adminAdvanceStatus(token: string, orderId: string): Promise<string> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { data, error } = await supabase.rpc("admin_advance_status", {
+    p_token: token,
+    p_order_id: orderId,
+  });
+  if (error) throw new Error(error.message);
+  return data as string;
+}
+
+export async function adminUpdateItem(
+  token: string,
+  id: string,
+  patch: {
+    name?: string;
+    description?: string;
+    price?: number;
+    price_delivery?: number;
+    image_url?: string;
+    badge?: string | null;
+    veg?: boolean;
+    available?: boolean;
+    discountPickupDinein?: number | null;
+    discountDelivery?: number | null;
+    discountEnabled?: boolean | null;
+  }
+): Promise<void> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { error } = await supabase.rpc("admin_update_item", {
+    p_token: token,
+    p_id: id,
+    p_name: patch.name ?? null,
+    p_description: patch.description ?? null,
+    p_price: patch.price ?? null,
+    p_price_delivery: patch.price_delivery ?? null,
+    p_image_url: patch.image_url ?? null,
+    p_badge: patch.badge ?? null,
+    p_veg: patch.veg ?? null,
+    p_available: patch.available ?? null,
+    p_discount_pickup_dinein: patch.discountPickupDinein ?? null,
+    p_discount_delivery: patch.discountDelivery ?? null,
+    p_discount_enabled: patch.discountEnabled ?? null,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function adminAddItem(
+  token: string,
+  item: {
+    id: string;
+    name: string;
+    description: string;
+    price: number;
+    price_delivery: number;
+    image_url: string;
+    category: string;
+    badge?: string | null;
+    veg: boolean;
+    discountPickupDinein?: number | null;
+    discountDelivery?: number | null;
+    discountEnabled?: boolean | null;
+  }
+): Promise<void> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { error } = await supabase.rpc("admin_add_item", {
+    p_token: token,
+    p_id: item.id,
+    p_name: item.name,
+    p_description: item.description,
+    p_price: item.price,
+    p_price_delivery: item.price_delivery,
+    p_image_url: item.image_url,
+    p_category: item.category,
+    p_badge: item.badge ?? null,
+    p_veg: item.veg,
+    p_discount_pickup_dinein: item.discountPickupDinein ?? null,
+    p_discount_delivery: item.discountDelivery ?? null,
+    p_discount_enabled: item.discountEnabled ?? null,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function adminDeleteItem(token: string, id: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { error } = await supabase.rpc("admin_delete_item", { p_token: token, p_id: id });
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * Upload a menu image (admin only) via the server-side API route.
+ * The browser can't call Supabase Storage directly with the admin token in
+ * custom headers reliably, so the server validates the token and uploads.
+ */
+export async function uploadMenuImage(
+  adminToken: string,
+  file: File
+): Promise<string> {
+  const res = await fetch("/api/admin-upload", {
+    method: "POST",
+    headers: { "x-admin-token": adminToken },
+    body: (() => {
+      const fd = new FormData();
+      fd.append("file", file);
+      return fd;
+    })(),
+  });
+  const data = (await res.json()) as { url?: string; error?: string };
+  if (!res.ok || !data.url) {
+    throw new Error(data.error || "Upload failed");
+  }
+  return data.url;
+}
+
+// ---------------- Shop settings ----------------
+
+/** Public shop settings for customers (no auth needed). */
+export async function getPublicSettings(): Promise<ShopSettings> {
+  const fallback: ShopSettings = {
+    isOpen: true,
+    deliveryRadiusKm: 6,
+    closedMessage: "The cafe is currently closed. Please come back soon!",
+    hero_image_url: null,
+  };
+  if (!supabase) return fallback;
+  try {
+    const { data, error } = await supabase.rpc("get_public_settings");
+    if (error || !data) return fallback;
+    const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown>;
+    return {
+      isOpen: Boolean(row.is_open ?? true),
+      deliveryRadiusKm: Number(row.delivery_radius_km ?? 6),
+      closedMessage: String(row.closed_message ?? fallback.closedMessage),
+      hero_image_url: row.hero_image_url ? String(row.hero_image_url) : null,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function adminGetSettings(token: string): Promise<ShopSettings> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { data, error } = await supabase.rpc("admin_get_settings", { p_token: token });
+  if (error) throw new Error(error.message);
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
+  return {
+    isOpen: Boolean(row?.is_open ?? true),
+    deliveryRadiusKm: Number(row?.delivery_radius_km ?? 6),
+    closedMessage: String(row?.closed_message ?? "The cafe is currently closed. Please come back soon!"),
+    hero_image_url: row?.hero_image_url ? String(row.hero_image_url) : null,
+  };
+}
+
+export async function adminUpdateSettings(
+  token: string,
+  patch: {
+    isOpen?: boolean;
+    deliveryRadiusKm?: number;
+    closedMessage?: string;
+    hero_image_url?: string | null;
+  }
+): Promise<void> {
+  if (!supabase) throw new Error("Supabase is not configured");
+  const { error } = await supabase.rpc("admin_update_settings", {
+    p_token: token,
+    p_is_open: patch.isOpen ?? null,
+    p_radius_km: patch.deliveryRadiusKm ?? null,
+    p_closed_message: patch.closedMessage ?? null,
+    p_hero_image_url: patch.hero_image_url ?? null,
+  });
+  if (error) throw new Error(error.message);
+}

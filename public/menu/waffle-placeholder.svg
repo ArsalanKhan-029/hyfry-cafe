@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <rect width="400" height="300" fill="#f6ead8"/>
+  <circle cx="200" cy="150" r="105" fill="#e8b04b" stroke="#c98a2e" stroke-width="8"/>
+  <g stroke="#c98a2e" stroke-width="7" stroke-linecap="round" opacity="0.75">
+    <line x1="130" y1="90" x2="270" y2="210"/>
+    <line x1="200" y1="60" x2="200" y2="240"/>
+    <line x1="270" y1="90" x2="130" y2="210"/>
+    <line x1="105" y1="150" x2="295" y2="150"/>
+  </g>
+  <g fill="#8a5a2a" opacity="0.85">
+    <circle cx="170" cy="120" r="9"/>
+    <circle cx="235" cy="140" r="9"/>
+    <circle cx="190" cy="185" r="9"/>
+    <circle cx="245" cy="195" r="9"/>
+  </g>
+  <rect x="120" y="255" width="160" height="14" rx="7" fill="#d8d0c3"/>
+  <text x="200" y="288" font-family="Georgia, serif" font-size="15" fill="#b85e31" text-anchor="middle">HYFRY Waffle</text>
+</svg>
