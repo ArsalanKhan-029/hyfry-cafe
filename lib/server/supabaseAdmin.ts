@@ -1,3 +1,4 @@
+import "@/lib/server/dnsFix";
 import { createClient } from "@supabase/supabase-js";
 import type { ShopSettings } from "@/lib/shop";
 
@@ -90,5 +91,131 @@ export async function updateShopSettings(patch: Partial<ShopSettings>): Promise<
   if (patch.hero_image_url !== undefined) update.hero_image_url = patch.hero_image_url;
 
   const { error } = await serverSupabase.from("shop_config").update(update).eq("id", 1);
+  if (error) throw new Error(error.message);
+}
+
+/** Server-side update of a menu item with explicit discount args to prevent function overload ambiguity. */
+export async function serverAdminUpdateItem(
+  token: string,
+  id: string,
+  patch: {
+    name?: string;
+    description?: string;
+    price?: number;
+    price_delivery?: number;
+    image_url?: string;
+    badge?: string | null;
+    veg?: boolean;
+    available?: boolean;
+    category?: string;
+    discountPickupDinein?: number | null;
+    discountDelivery?: number | null;
+    discountEnabled?: boolean | null;
+  }
+): Promise<void> {
+  if (!serverSupabase) throw new Error("Supabase is not configured");
+  const { error } = await serverSupabase.rpc("admin_update_item", {
+    p_token: token,
+    p_id: id,
+    p_name: patch.name ?? null,
+    p_description: patch.description ?? null,
+    p_price: patch.price ?? null,
+    p_price_delivery: patch.price_delivery ?? null,
+    p_image_url: patch.image_url ?? null,
+    p_badge: patch.badge ?? null,
+    p_veg: patch.veg ?? null,
+    p_available: patch.available ?? null,
+    p_discount_pickup_dinein: patch.discountPickupDinein ?? 0,
+    p_discount_delivery: patch.discountDelivery ?? 0,
+    p_discount_enabled: patch.discountEnabled ?? false,
+  });
+  if (error) throw new Error(error.message);
+
+  if (patch.category) {
+    const { data: current } = await serverSupabase
+      .from("menu_items")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (current && current.category !== patch.category) {
+      const { error: delErr } = await serverSupabase.rpc("admin_delete_item", {
+        p_token: token,
+        p_id: id,
+      });
+      if (delErr) throw new Error(delErr.message);
+
+      const { error: addErr } = await serverSupabase.rpc("admin_add_item", {
+        p_token: token,
+        p_id: id,
+        p_name: current.name,
+        p_description: current.description,
+        p_price: current.price,
+        p_price_delivery: current.price_delivery,
+        p_image_url: current.image_url || current.image,
+        p_category: patch.category,
+        p_badge: current.badge,
+        p_veg: current.veg,
+        p_discount_pickup_dinein: current.discount_pickup_dinein ?? 0,
+        p_discount_delivery: current.discount_delivery ?? 0,
+        p_discount_enabled: current.discount_enabled ?? false,
+      });
+      if (addErr) throw new Error(addErr.message);
+
+      if (current.available === false) {
+        await serverSupabase.rpc("admin_update_item", {
+          p_token: token,
+          p_id: id,
+          p_available: false,
+          p_discount_pickup_dinein: current.discount_pickup_dinein ?? 0,
+          p_discount_delivery: current.discount_delivery ?? 0,
+          p_discount_enabled: current.discount_enabled ?? false,
+        });
+      }
+    }
+  }
+}
+
+/** Server-side addition of a menu item. */
+export async function serverAdminAddItem(
+  token: string,
+  item: {
+    id: string;
+    name: string;
+    description: string;
+    price: number;
+    price_delivery: number;
+    image_url: string;
+    category: string;
+    badge?: string | null;
+    veg: boolean;
+    discountPickupDinein?: number | null;
+    discountDelivery?: number | null;
+    discountEnabled?: boolean | null;
+  }
+): Promise<void> {
+  if (!serverSupabase) throw new Error("Supabase is not configured");
+  const { error } = await serverSupabase.rpc("admin_add_item", {
+    p_token: token,
+    p_id: item.id,
+    p_name: item.name,
+    p_description: item.description,
+    p_price: item.price,
+    p_price_delivery: item.price_delivery,
+    p_image_url: item.image_url,
+    p_category: item.category,
+    p_badge: item.badge ?? null,
+    p_veg: item.veg,
+    p_discount_pickup_dinein: item.discountPickupDinein ?? 0,
+    p_discount_delivery: item.discountDelivery ?? 0,
+    p_discount_enabled: item.discountEnabled ?? false,
+  });
+  if (error) throw new Error(error.message);
+}
+
+/** Server-side deletion of a menu item. */
+export async function serverAdminDeleteItem(token: string, id: string): Promise<void> {
+  if (!serverSupabase) throw new Error("Supabase is not configured");
+  const { error } = await serverSupabase.rpc("admin_delete_item", { p_token: token, p_id: id });
   if (error) throw new Error(error.message);
 }

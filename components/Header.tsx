@@ -5,6 +5,7 @@ import { Search, ShoppingBag, X, Sparkles, Loader2 } from "lucide-react";
 import Image from "next/image";
 import { MODE_META } from "@/lib/modes";
 import { buildSuggestions } from "@/lib/search";
+import { MENU_CATEGORIES } from "@/lib/menu";
 import { useStore } from "@/components/StoreContext";
 
 export default function Header({
@@ -23,7 +24,11 @@ export default function Header({
   const [aiBusy, setAiBusy] = useState(false);
   const searchWrapRef = useRef<HTMLDivElement>(null);
 
-  const suggestions = buildSuggestions(menuItems, ["Burgers", "Wraps & Rolls", "Momos", "Waffles", "Sides", "Pizzas", "Beverages"], query);
+  const suggestions = buildSuggestions(
+    menuItems,
+    MENU_CATEGORIES.filter((c) => c !== "All"),
+    query
+  );
 
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {

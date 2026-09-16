@@ -1,6 +1,17 @@
 import { modePrice } from "@/lib/modes";
 
-export const MENU_CATEGORIES = ["All", "Burgers", "Wraps & Rolls", "Momos", "Waffles", "Sides", "Pizzas", "Beverages"] as const;
+export const MENU_CATEGORIES = [
+  "All",
+  "Burgers",
+  "Chicken",
+  "Wraps & Rolls",
+  "Momos",
+  "Snacks",
+  "Waffles",
+  "Sides",
+  "Pizzas",
+  "Beverages",
+] as const;
 export type MenuCategory = (typeof MENU_CATEGORIES)[number];
 
 export type MenuItem = {

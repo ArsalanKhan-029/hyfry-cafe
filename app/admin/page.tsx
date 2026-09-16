@@ -607,11 +607,11 @@ type Draft = {
 
 function toDraft(m: MenuItem): Draft {
   return {
-    name: m.name,
-    description: m.description,
-    price: String(m.price),
-    price_delivery: String(m.price_delivery ?? m.price),
-    image_url: (m as { image_url?: string }).image_url ?? m.image,
+    name: m.name || "",
+    description: m.description || "",
+    price: String(m.price ?? 99),
+    price_delivery: String(m.price_delivery ?? m.price ?? 99),
+    image_url: (m as { image_url?: string }).image_url || m.image || "",
     badge: m.badge ?? "",
     veg: m.veg,
     available: (m as { available?: boolean }).available ?? true,
@@ -646,7 +646,7 @@ function MenuTab({
 }: {
   token: string;
   menu: MenuItem[];
-  setMenu: (m: MenuItem[]) => void;
+  setMenu: React.Dispatch<React.SetStateAction<MenuItem[]>>;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [savedFlash, setSavedFlash] = useState<string | null>(null);
@@ -659,11 +659,12 @@ function MenuTab({
 
   function draftFor(id: string, m?: MenuItem): Draft {
     if (drafts[id]) return drafts[id];
-    return m ? toDraft(m) : { ...EMPTY_DRAFT };
+    const item = m ?? menu.find((entry) => entry.id === id);
+    return item ? toDraft(item) : { ...EMPTY_DRAFT };
   }
 
-  function patchDraft(id: string, patch: Partial<Draft>) {
-    setDrafts((d) => ({ ...d, [id]: { ...draftFor(id), ...patch } }));
+  function patchDraft(id: string, patch: Partial<Draft>, m?: MenuItem) {
+    setDrafts((d) => ({ ...d, [id]: { ...draftFor(id, m), ...patch } }));
   }
 
   async function handleUpload(id: string, file: File, onDone?: (url: string) => void) {
@@ -671,12 +672,19 @@ function MenuTab({
     setUploadingFor(id);
     try {
       const url = await uploadMenuImage(token, file);
-      patchDraft(id, { image_url: url });
-      // Persist immediately for existing items so a refresh can never lose the
-      // uploaded photo (new items get theirs saved by saveNewItem).
-      const existing = menu.find((m) => m.id === id);
-      if (existing) {
-        await adminUpdateItem(token, existing.id, { image_url: url });
+      if (id === "new") {
+        setNewItem((n) => (n ? { ...n, image_url: url } : n));
+      } else {
+        patchDraft(id, { image_url: url });
+        const existing = menu.find((m) => m.id === id);
+        if (existing) {
+          await adminUpdateItem(token, existing.id, { image_url: url });
+          setMenu((prev) =>
+            prev.map((item) =>
+              item.id === id ? { ...item, image_url: url, image: url } : item
+            )
+          );
+        }
       }
       onDone?.(url);
     } catch (e) {
@@ -690,15 +698,22 @@ function MenuTab({
     setError(null);
     setAiBusyFor(id);
     try {
-      const d = draftFor(id);
+      const d = id === "new" ? (newItem ?? EMPTY_DRAFT) : draftFor(id);
       const res = await fetch("/api/ai-describe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: d.name, category: d.category }),
       });
       const data = (await res.json()) as { description?: string; error?: string };
-      if (data.description) patchDraft(id, { description: data.description });
-      else setError(data.error ?? "AI failed");
+      if (data.description) {
+        if (id === "new") {
+          setNewItem((n) => (n ? { ...n, description: data.description! } : n));
+        } else {
+          patchDraft(id, { description: data.description });
+        }
+      } else {
+        setError(data.error ?? "AI failed");
+      }
     } catch {
       setError("AI description failed");
     } finally {
@@ -712,6 +727,7 @@ function MenuTab({
     try {
       await adminUpdateItem(token, m.id, {
         name: d.name,
+        category: d.category,
         description: d.description,
         price: parseInt(d.price, 10) || 0,
         price_delivery: parseInt(d.price_delivery, 10) || 0,
@@ -725,6 +741,33 @@ function MenuTab({
       });
       setSavedFlash(m.id);
       setTimeout(() => setSavedFlash(null), 1500);
+      setMenu((prev) =>
+        prev.map((item) =>
+          item.id === m.id
+            ? {
+                ...item,
+                name: d.name,
+                category: d.category as MenuItem["category"],
+                description: d.description,
+                price: parseInt(d.price, 10) || 0,
+                price_delivery: parseInt(d.price_delivery, 10) || 0,
+                image_url: d.image_url,
+                image: d.image_url || item.image,
+                badge: d.section === "bestseller" ? d.badge.trim() || "Bestseller" : undefined,
+                veg: d.veg,
+                available: d.available,
+                discount_pickup_dinein: parseInt(d.discount_pickup_dinein, 10) || 0,
+                discount_delivery: parseInt(d.discount_delivery, 10) || 0,
+                discount_enabled: d.discount_enabled,
+              }
+            : item
+        )
+      );
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[m.id];
+        return next;
+      });
       refreshMenu();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed");
@@ -735,6 +778,12 @@ function MenuTab({
     if (!confirm(`Delete "${m.name}" from the menu?`)) return;
     try {
       await adminDeleteItem(token, m.id);
+      setMenu((prev) => prev.filter((item) => item.id !== m.id));
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[m.id];
+        return next;
+      });
       refreshMenu();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Delete failed");
@@ -751,7 +800,7 @@ function MenuTab({
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-|-$/g, "") || `item-${Date.now()}`;
-      await adminAddItem(token, {
+      const addedItem = {
         id: slug,
         name: newItem.name,
         description: newItem.description,
@@ -764,7 +813,21 @@ function MenuTab({
         discountPickupDinein: parseInt(newItem.discount_pickup_dinein, 10) || 0,
         discountDelivery: parseInt(newItem.discount_delivery, 10) || 0,
         discountEnabled: newItem.discount_enabled,
-      });
+      };
+      await adminAddItem(token, addedItem);
+      setMenu((prev) => [
+        ...prev,
+        {
+          ...addedItem,
+          rating: 4.5,
+          image: addedItem.image_url,
+          badge: addedItem.badge ?? undefined,
+          available: true,
+          discount_pickup_dinein: addedItem.discountPickupDinein,
+          discount_delivery: addedItem.discountDelivery,
+          discount_enabled: addedItem.discountEnabled,
+        } as MenuItem,
+      ]);
       setAdding(false);
       setNewItem(null);
       refreshMenu();
@@ -777,8 +840,9 @@ function MenuTab({
     fetch("/api/admin-menu", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
-        setMenu(data.items);
-        setDrafts({});
+        if (Array.isArray(data?.items) && data.items.length > 0) {
+          setMenu(data.items);
+        }
       })
       .catch(() => {});
   }
@@ -823,7 +887,18 @@ function MenuTab({
                 <option key={c}>{c}</option>
               ))}
             </select>
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
+              {newItem.image_url ? (
+                <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border">
+                  <Image
+                    src={newItem.image_url}
+                    alt="New item preview"
+                    fill
+                    className="object-cover"
+                    unoptimized
+                  />
+                </div>
+              ) : null}
               <input
                 readOnly
                 placeholder="Upload an image"
@@ -836,7 +911,7 @@ function MenuTab({
                   fileInput.current = null;
                   document.getElementById("new-item-file")?.click();
                 }}
-                className="flex items-center gap-1 rounded-lg border border-border px-3 text-xs font-semibold text-foreground hover:border-primary"
+                className="flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-primary"
               >
                 {uploadingFor === "new" ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1021,8 +1096,8 @@ function MenuTab({
               <div className="flex flex-col gap-4 sm:flex-row">
                 <div className="shrink-0">
                   <Image
-                    src={d.image_url || m.image}
-                    alt={m.name}
+                    src={d.image_url || m.image || "/menu/waffle-placeholder.svg"}
+                    alt={m.name || "Menu item"}
                     width={72}
                     height={72}
                     className="h-[72px] w-[72px] rounded-xl object-cover"

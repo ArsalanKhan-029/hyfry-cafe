@@ -7,8 +7,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const nextConfig = {
   images: {
     remotePatterns: [
+      { protocol: "https", hostname: "hyfrycafe.vercel.app" },
       { protocol: "https", hostname: "hyfry.vercel.app" },
       { protocol: "https", hostname: "*.supabase.co" },
+      { protocol: "https", hostname: "**" },
     ],
   },
   webpack: (config) => {

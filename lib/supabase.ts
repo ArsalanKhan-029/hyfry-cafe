@@ -198,11 +198,26 @@ export async function adminUpdateItem(
     badge?: string | null;
     veg?: boolean;
     available?: boolean;
+    category?: string;
     discountPickupDinein?: number | null;
     discountDelivery?: number | null;
     discountEnabled?: boolean | null;
   }
 ): Promise<void> {
+  if (typeof window !== "undefined") {
+    const res = await fetch("/api/admin-menu", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-token": token,
+      },
+      body: JSON.stringify({ id, patch }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Failed to update item");
+    return;
+  }
+
   if (!supabase) throw new Error("Supabase is not configured");
   const { error } = await supabase.rpc("admin_update_item", {
     p_token: token,
@@ -215,9 +230,9 @@ export async function adminUpdateItem(
     p_badge: patch.badge ?? null,
     p_veg: patch.veg ?? null,
     p_available: patch.available ?? null,
-    p_discount_pickup_dinein: patch.discountPickupDinein ?? null,
-    p_discount_delivery: patch.discountDelivery ?? null,
-    p_discount_enabled: patch.discountEnabled ?? null,
+    p_discount_pickup_dinein: patch.discountPickupDinein ?? 0,
+    p_discount_delivery: patch.discountDelivery ?? 0,
+    p_discount_enabled: patch.discountEnabled ?? false,
   });
   if (error) throw new Error(error.message);
 }
@@ -239,6 +254,20 @@ export async function adminAddItem(
     discountEnabled?: boolean | null;
   }
 ): Promise<void> {
+  if (typeof window !== "undefined") {
+    const res = await fetch("/api/admin-menu", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-token": token,
+      },
+      body: JSON.stringify(item),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Failed to add item");
+    return;
+  }
+
   if (!supabase) throw new Error("Supabase is not configured");
   const { error } = await supabase.rpc("admin_add_item", {
     p_token: token,
@@ -251,14 +280,24 @@ export async function adminAddItem(
     p_category: item.category,
     p_badge: item.badge ?? null,
     p_veg: item.veg,
-    p_discount_pickup_dinein: item.discountPickupDinein ?? null,
-    p_discount_delivery: item.discountDelivery ?? null,
-    p_discount_enabled: item.discountEnabled ?? null,
+    p_discount_pickup_dinein: item.discountPickupDinein ?? 0,
+    p_discount_delivery: item.discountDelivery ?? 0,
+    p_discount_enabled: item.discountEnabled ?? false,
   });
   if (error) throw new Error(error.message);
 }
 
 export async function adminDeleteItem(token: string, id: string): Promise<void> {
+  if (typeof window !== "undefined") {
+    const res = await fetch(`/api/admin-menu?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "x-admin-token": token },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Failed to delete item");
+    return;
+  }
+
   if (!supabase) throw new Error("Supabase is not configured");
   const { error } = await supabase.rpc("admin_delete_item", { p_token: token, p_id: id });
   if (error) throw new Error(error.message);
@@ -305,18 +344,18 @@ export async function uploadMenuImage(
     /* keep original if compression unsupported */
   }
 
+  try {
+    return await uploadImageViaServer(adminToken, uploadable);
+  } catch (e) {
+    errors.push(`server: ${e instanceof Error ? e.message : "failed"}`);
+  }
+
   if (url && key) {
     try {
       return await uploadImageDirect(url, key, adminToken, uploadable);
     } catch (e) {
       errors.push(`direct: ${e instanceof Error ? e.message : "failed"}`);
     }
-  }
-
-  try {
-    return await uploadImageViaServer(adminToken, uploadable);
-  } catch (e) {
-    errors.push(`server: ${e instanceof Error ? e.message : "failed"}`);
   }
 
   throw new Error(`Upload failed (${errors.join(" · ")})`);
