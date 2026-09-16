@@ -672,6 +672,12 @@ function MenuTab({
     try {
       const url = await uploadMenuImage(token, file);
       patchDraft(id, { image_url: url });
+      // Persist immediately for existing items so a refresh can never lose the
+      // uploaded photo (new items get theirs saved by saveNewItem).
+      const existing = menu.find((m) => m.id === id);
+      if (existing) {
+        await adminUpdateItem(token, existing.id, { image_url: url });
+      }
       onDone?.(url);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed");

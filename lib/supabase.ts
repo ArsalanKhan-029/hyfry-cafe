@@ -19,7 +19,7 @@ export async function fetchMenu(): Promise<{ items: DbMenuItem[]; source: "supab
   const { data, error } = await supabase
     .from("menu_items")
     .select(
-      "id, name, description, price, price_delivery, rating, category, image, badge, veg, discount_pickup_dinein, discount_delivery, discount_enabled"
+      "id, name, description, price, price_delivery, rating, category, image, image_url, badge, veg, available, discount_pickup_dinein, discount_delivery, discount_enabled"
     )
     .eq("available", true)
     .order("sort_order");
@@ -39,7 +39,7 @@ export async function fetchMenuForAdmin(): Promise<{ items: DbMenuItem[]; source
   const { data, error } = await supabase
     .from("menu_items")
     .select(
-      "id, name, description, price, price_delivery, rating, category, image, badge, veg, available, discount_pickup_dinein, discount_delivery, discount_enabled"
+      "id, name, description, price, price_delivery, rating, category, image, image_url, badge, veg, available, discount_pickup_dinein, discount_delivery, discount_enabled"
     )
     .order("sort_order");
 

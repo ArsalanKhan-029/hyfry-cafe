@@ -394,11 +394,11 @@ export default function CartDrawer() {
                   className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3"
                 >
                   <Image
-                    src={item.image}
+                    src={item.image_url || item.image}
                     alt={item.name}
                     width={64}
                     height={64}
-                    unoptimized={isRemoteImage(item.image)}
+                    unoptimized={isRemoteImage(item.image_url || item.image)}
                     className="h-16 w-16 rounded-xl object-cover"
                   />
                   <div className="min-w-0 flex-1">
