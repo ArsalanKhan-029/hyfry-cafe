@@ -27,6 +27,7 @@ const DEFAULT_SETTINGS: ShopSettings = {
   deliveryRadiusKm: 6,
   closedMessage: "The cafe is currently closed. Please come back soon!",
   hero_image_url: null,
+  adminWhatsapp: "9885004060",
 };
 
 type StoreContextValue = {

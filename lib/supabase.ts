@@ -473,17 +473,60 @@ export async function getPublicSettings(): Promise<ShopSettings> {
     deliveryRadiusKm: 6,
     closedMessage: "The cafe is currently closed. Please come back soon!",
     hero_image_url: null,
+    adminWhatsapp: "9885004060",
   };
+
+  if (typeof window !== "undefined") {
+    try {
+      const res = await fetch("/api/admin-settings", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.settings) return data.settings;
+      }
+    } catch {
+      // fallback below
+    }
+  }
+
   if (!supabase) return fallback;
   try {
+    let adminWa = fallback.adminWhatsapp;
+    try {
+      const { data: files } = await supabase.storage
+        .from("menu-images")
+        .list("config", {
+          sortBy: { column: "name", order: "desc" },
+          limit: 10,
+        });
+      const latest =
+        files?.find((f) => f.name.startsWith("settings-") && f.name.endsWith(".json")) ||
+        files?.find((f) => f.name === "settings.json");
+
+      if (latest) {
+        const { data: pubData } = supabase.storage
+          .from("menu-images")
+          .getPublicUrl(`config/${latest.name}`);
+        if (pubData?.publicUrl) {
+          const sRes = await fetch(pubData.publicUrl, { cache: "no-store" }).catch(() => null);
+          if (sRes && sRes.ok) {
+            const json = await sRes.json().catch(() => null);
+            if (json?.adminWhatsapp) adminWa = json.adminWhatsapp;
+          }
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+
     const { data, error } = await supabase.rpc("get_public_settings");
-    if (error || !data) return fallback;
+    if (error || !data) return { ...fallback, adminWhatsapp: adminWa };
     const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown>;
     return {
       isOpen: Boolean(row.is_open ?? true),
       deliveryRadiusKm: Number(row.delivery_radius_km ?? 6),
       closedMessage: String(row.closed_message ?? fallback.closedMessage),
       hero_image_url: row.hero_image_url ? String(row.hero_image_url) : null,
+      adminWhatsapp: adminWa,
     };
   } catch {
     return fallback;
@@ -491,6 +534,17 @@ export async function getPublicSettings(): Promise<ShopSettings> {
 }
 
 export async function adminGetSettings(token: string): Promise<ShopSettings> {
+  if (typeof window !== "undefined") {
+    const res = await fetch("/api/admin-settings", {
+      headers: { "x-admin-token": token },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.settings) return data.settings;
+    }
+  }
+
   if (!supabase) throw new Error("Supabase is not configured");
   const { data, error } = await supabase.rpc("admin_get_settings", { p_token: token });
   if (error) throw new Error(error.message);
@@ -500,6 +554,7 @@ export async function adminGetSettings(token: string): Promise<ShopSettings> {
     deliveryRadiusKm: Number(row?.delivery_radius_km ?? 6),
     closedMessage: String(row?.closed_message ?? "The cafe is currently closed. Please come back soon!"),
     hero_image_url: row?.hero_image_url ? String(row.hero_image_url) : null,
+    adminWhatsapp: "9885004060",
   };
 }
 
@@ -510,8 +565,23 @@ export async function adminUpdateSettings(
     deliveryRadiusKm?: number;
     closedMessage?: string;
     hero_image_url?: string | null;
+    adminWhatsapp?: string;
   }
 ): Promise<void> {
+  if (typeof window !== "undefined") {
+    const res = await fetch("/api/admin-settings", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-token": token,
+      },
+      body: JSON.stringify({ patch }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Failed to update settings");
+    return;
+  }
+
   if (!supabase) throw new Error("Supabase is not configured");
   const { error } = await supabase.rpc("admin_update_settings", {
     p_token: token,

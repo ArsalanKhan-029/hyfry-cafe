@@ -49,6 +49,7 @@ import {
 import type { MenuItem } from "@/lib/menu";
 import { MENU_CATEGORIES } from "@/lib/menu";
 import type { ShopSettings } from "@/lib/shop";
+import { getWhatsAppUrl, formatPhoneDisplay } from "@/lib/delivery";
 
 const STATUS_FLOW: Record<string, { label: string; next: string }> = {
   confirmed: { label: "Start preparing", next: "preparing" },
@@ -1503,12 +1504,14 @@ function SettingsTab({
   const [uploading, setUploading] = useState(false);
   const [radius, setRadius] = useState<string>("");
   const [closedMsg, setClosedMsg] = useState<string>("");
+  const [waPhone, setWaPhone] = useState<string>("");
 
   const s: ShopSettings = settings ?? {
     isOpen: true,
     deliveryRadiusKm: 6,
     closedMessage: "",
     hero_image_url: null,
+    adminWhatsapp: "9885004060",
   };
 
   // local draft state initialised from server values
@@ -1516,6 +1519,7 @@ function SettingsTab({
     if (settings) {
       setRadius(String(settings.deliveryRadiusKm));
       setClosedMsg(settings.closedMessage);
+      setWaPhone(settings.adminWhatsapp || "9885004060");
     }
   }, [settings]);
 
@@ -1646,6 +1650,54 @@ function SettingsTab({
           >
             Save
           </button>
+        </div>
+      </section>
+
+      {/* Admin WhatsApp Number */}
+      <section className="rounded-2xl border border-border bg-card p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="flex items-center gap-2 font-serif text-lg text-foreground">
+              <MessageSquare className="h-4.5 w-4.5 text-[#25D366]" aria-hidden="true" />
+              Admin WhatsApp Number
+            </h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Customer checkout order confirmations, bill contacts, and website WhatsApp links will use this number. Update anytime.
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 space-y-2">
+          <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            WhatsApp Number
+            <input
+              type="tel"
+              value={waPhone}
+              onChange={(e) => setWaPhone(e.target.value)}
+              placeholder="+91 98850 04060 or 9885004060"
+              className={`${inputCls} mt-1`}
+            />
+          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span>Preview:</span>
+              <a
+                href={getWhatsAppUrl(waPhone)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-full bg-[#25D366]/10 px-2.5 py-1 font-mono text-xs font-semibold text-[#128C7E] hover:underline"
+              >
+                <MessageSquare className="h-3 w-3" />
+                {formatPhoneDisplay(waPhone)}
+              </a>
+            </div>
+            <button
+              onClick={() => persist({ adminWhatsapp: waPhone.trim() })}
+              disabled={saving || !waPhone.trim()}
+              className="rounded-full bg-[#25D366] px-5 py-2 text-xs font-semibold text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {flash ? "Saved ✓" : "Save WhatsApp"}
+            </button>
+          </div>
         </div>
       </section>
 

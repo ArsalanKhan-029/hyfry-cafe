@@ -1,4 +1,4 @@
-import { SHOP } from "@/lib/delivery";
+import { SHOP, formatPhoneDisplay } from "@/lib/delivery";
 import { MODE_META, type Mode } from "@/lib/modes";
 
 export type BillData = {
@@ -15,9 +15,11 @@ export type BillData = {
   total: number;
   etaMinutes?: number | null;
   status?: string;
+  contactPhone?: string | null;
 };
 
 export function buildBillHtml(b: BillData): string {
+  const displayPhone = formatPhoneDisplay(b.contactPhone);
   const rows = b.items
     .map(
       (i) => `
@@ -58,7 +60,7 @@ export function buildBillHtml(b: BillData): string {
   <div class="head">
     <div class="brand">HYFRY</div>
     <div class="sub">Snacks &amp; More</div>
-    <div class="contact">${esc(SHOP.address)}<br>Phone: ${SHOP.phoneDisplay}</div>
+    <div class="contact">${esc(SHOP.address)}<br>Phone: ${displayPhone}</div>
   </div>
   <div class="meta">
     <div><b>Bill No:</b> #${b.orderId.slice(0, 8)} &nbsp;·&nbsp; <b>Date:</b> ${new Date(b.createdAt).toLocaleString("en-IN")}</div>
@@ -78,7 +80,7 @@ export function buildBillHtml(b: BillData): string {
   </table>
   <div class="foot">
     Thank you for ordering with HYFRY! ❤<br>
-    Questions? Call ${SHOP.phoneDisplay} or WhatsApp us anytime.
+    Questions? Call ${displayPhone} or WhatsApp us anytime.
   </div>
 </body>
 </html>`;

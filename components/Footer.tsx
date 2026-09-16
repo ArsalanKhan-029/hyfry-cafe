@@ -1,8 +1,17 @@
+"use client";
+
 import { MapPin, Phone, Clock, MessageCircle, Instagram } from "lucide-react";
 import Image from "next/image";
-import { SHOP } from "@/lib/delivery";
+import { SHOP, getWhatsAppUrl, getTelUrl, formatPhoneDisplay } from "@/lib/delivery";
+import { useStore } from "@/components/StoreContext";
 
 export default function Footer() {
+  const { settings } = useStore();
+  const adminWa = settings?.adminWhatsapp;
+  const telUrl = getTelUrl(adminWa);
+  const waUrl = getWhatsAppUrl(adminWa);
+  const displayPhone = formatPhoneDisplay(adminWa);
+
   return (
     <footer className="border-t border-border bg-card">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-4">
@@ -44,16 +53,16 @@ export default function Footer() {
             </li>
             <li>
               <a
-                href={`tel:${SHOP.phoneTel}`}
+                href={telUrl}
                 className="flex items-center gap-2 transition-colors hover:text-primary"
               >
                 <Phone className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                {SHOP.phoneDisplay}
+                {displayPhone}
               </a>
             </li>
             <li>
               <a
-                href={SHOP.whatsapp}
+                href={waUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center gap-2 transition-colors hover:text-primary"

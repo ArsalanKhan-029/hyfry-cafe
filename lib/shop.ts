@@ -3,4 +3,5 @@ export type ShopSettings = {
   deliveryRadiusKm: number;
   closedMessage: string;
   hero_image_url: string | null;
+  adminWhatsapp?: string;
 };

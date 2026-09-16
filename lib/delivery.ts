@@ -11,6 +11,41 @@ export const SHOP = {
   instagram: "https://www.instagram.com/hyfrycafe?stkn=MWU2dWs4Z2xxOHB4YQ==",
 };
 
+/** Clean a phone number to only digits, ensuring country code (defaults to 91 for 10-digit numbers). */
+export function cleanWhatsAppDigits(input?: string | null): string {
+  if (!input) return "919885004060";
+  const digits = input.replace(/\D/g, "");
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 12 && digits.startsWith("91")) return digits;
+  if (digits.length > 5) return digits;
+  return "919885004060";
+}
+
+/** Formats a phone number for clean human-readable UI display (e.g. +91 98850 04060). */
+export function formatPhoneDisplay(input?: string | null): string {
+  if (!input) return SHOP.phoneDisplay;
+  const digits = cleanWhatsAppDigits(input);
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+  }
+  if (digits.length === 10) {
+    return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
+  }
+  return `+${digits}`;
+}
+
+/** Generate a wa.me URL for the specified phone number and optional message. */
+export function getWhatsAppUrl(input?: string | null, message?: string): string {
+  const clean = cleanWhatsAppDigits(input);
+  return `https://wa.me/${clean}${message ? `?text=${encodeURIComponent(message)}` : ""}`;
+}
+
+/** Generate a tel: URL for the specified phone number. */
+export function getTelUrl(input?: string | null): string {
+  const clean = cleanWhatsAppDigits(input);
+  return `tel:+${clean}`;
+}
+
 /** Great-circle distance between two points, in km. */
 export function haversineKm(
   lat1: number,

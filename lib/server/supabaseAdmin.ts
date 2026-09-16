@@ -58,8 +58,39 @@ export async function getShopSettings(): Promise<ShopSettings> {
     deliveryRadiusKm: 6,
     closedMessage: "The cafe is currently closed. Please come back soon!",
     hero_image_url: null,
+    adminWhatsapp: "9885004060",
   };
   if (!serverSupabase) return fallback;
+
+  let adminWa = fallback.adminWhatsapp;
+  try {
+    const { data: files } = await serverSupabase.storage
+      .from("menu-images")
+      .list("config", {
+        sortBy: { column: "name", order: "desc" },
+        limit: 10,
+      });
+    const latest =
+      files?.find((f) => f.name.startsWith("settings-") && f.name.endsWith(".json")) ||
+      files?.find((f) => f.name === "settings.json");
+
+    if (latest) {
+      const { data: pubData } = serverSupabase.storage
+        .from("menu-images")
+        .getPublicUrl(`config/${latest.name}`);
+      if (pubData?.publicUrl) {
+        const res = await fetch(pubData.publicUrl, { cache: "no-store" }).catch(() => null);
+        if (res && res.ok) {
+          const json = await res.json().catch(() => null);
+          if (json && typeof json.adminWhatsapp === "string" && json.adminWhatsapp.trim()) {
+            adminWa = json.adminWhatsapp.trim();
+          }
+        }
+      }
+    }
+  } catch {
+    // non-fatal fallback
+  }
 
   try {
     const { data, error } = await serverSupabase
@@ -67,20 +98,21 @@ export async function getShopSettings(): Promise<ShopSettings> {
       .select("is_open, delivery_radius_km, closed_message, hero_image_url")
       .eq("id", 1)
       .maybeSingle();
-    if (error || !data) return fallback;
+    if (error || !data) return { ...fallback, adminWhatsapp: adminWa };
 
     return {
       isOpen: data.is_open ?? true,
       deliveryRadiusKm: data.delivery_radius_km ?? 6,
       closedMessage: data.closed_message ?? fallback.closedMessage,
       hero_image_url: data.hero_image_url ?? null,
+      adminWhatsapp: adminWa,
     };
   } catch {
-    return fallback;
+    return { ...fallback, adminWhatsapp: adminWa };
   }
 }
 
-/** Persist shop settings (called from admin RPC wrappers). */
+/** Persist shop settings (called from admin RPC wrappers or admin API). */
 export async function updateShopSettings(patch: Partial<ShopSettings>): Promise<void> {
   if (!serverSupabase) throw new Error("Supabase is not configured");
 
@@ -92,6 +124,55 @@ export async function updateShopSettings(patch: Partial<ShopSettings>): Promise<
 
   const { error } = await serverSupabase.from("shop_config").update(update).eq("id", 1);
   if (error) throw new Error(error.message);
+}
+
+/** Server-side update of shop settings, including admin WhatsApp number and DB config. */
+export async function serverAdminUpdateSettings(
+  token: string,
+  patch: {
+    isOpen?: boolean;
+    deliveryRadiusKm?: number;
+    closedMessage?: string;
+    hero_image_url?: string | null;
+    adminWhatsapp?: string;
+  }
+): Promise<ShopSettings> {
+  if (!serverSupabase) throw new Error("Supabase is not configured");
+
+  if (patch.adminWhatsapp !== undefined) {
+    const cleanWa = patch.adminWhatsapp.trim();
+    const payload = JSON.stringify({ adminWhatsapp: cleanWa, updatedAt: Date.now() });
+    const blob = new Blob([payload], { type: "application/json" });
+    const filename = `config/settings-${Date.now()}.json`;
+    const { error: uploadErr } = await serverSupabase.storage
+      .from("menu-images")
+      .upload(filename, blob, {
+        contentType: "application/json",
+        headers: { "x-admin-token": token },
+      });
+    if (uploadErr) {
+      console.warn("Storage settings upload warning:", uploadErr.message);
+    }
+  }
+
+  const hasDbPatch =
+    patch.isOpen !== undefined ||
+    patch.deliveryRadiusKm !== undefined ||
+    patch.closedMessage !== undefined ||
+    patch.hero_image_url !== undefined;
+
+  if (hasDbPatch) {
+    const { error: rpcErr } = await serverSupabase.rpc("admin_update_settings", {
+      p_token: token,
+      p_is_open: patch.isOpen ?? null,
+      p_radius_km: patch.deliveryRadiusKm ?? null,
+      p_closed_message: patch.closedMessage ?? null,
+      p_hero_image_url: patch.hero_image_url ?? null,
+    });
+    if (rpcErr) throw new Error(rpcErr.message);
+  }
+
+  return await getShopSettings();
 }
 
 /** Server-side update of a menu item with explicit discount args to prevent function overload ambiguity. */

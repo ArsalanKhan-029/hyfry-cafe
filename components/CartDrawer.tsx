@@ -30,7 +30,7 @@ import { MODE_META } from "@/lib/modes";
 import { discountedPrice } from "@/lib/menu";
 import { isRemoteImage } from "@/components/MenuItemCard";
 import DeliveryLocationPicker, { type PickedLocation } from "@/components/DeliveryLocationPicker";
-import type { DeliveryEstimate } from "@/lib/delivery";
+import { getWhatsAppUrl, type DeliveryEstimate } from "@/lib/delivery";
 import { downloadBill } from "@/lib/bill";
 
 type Step = "cart" | "checkout" | "success" | "track";
@@ -182,7 +182,7 @@ and i confirm my order is genuine and i want to proceed with this order
 My Bill: ${billUrl}
 NOTE - READ THIS MSG AND SEND IT`;
 
-      const targetWaUrl = `https://wa.me/919885004060?text=${encodeURIComponent(waMessage)}`;
+      const targetWaUrl = getWhatsAppUrl(settings.adminWhatsapp, waMessage);
       setWhatsappUrl(targetWaUrl);
 
       // Attempt automatic redirect to WhatsApp

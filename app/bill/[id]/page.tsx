@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { Download, Printer, ArrowLeft, ShoppingBag, Calendar, Clock, User, Phone } from "lucide-react";
-import { getOrdersByPhone, type TrackedOrder } from "@/lib/supabase";
+import { getOrdersByPhone, getPublicSettings, type TrackedOrder } from "@/lib/supabase";
 import { downloadBill, type BillData } from "@/lib/bill";
-import { SHOP } from "@/lib/delivery";
+import { SHOP, formatPhoneDisplay } from "@/lib/delivery";
 import { MODE_META } from "@/lib/modes";
 
 export default function BillPage() {
@@ -18,8 +18,17 @@ export default function BillPage() {
 
   const [phone, setPhone] = useState(initialPhone);
   const [order, setOrder] = useState<TrackedOrder | null>(null);
+  const [adminWa, setAdminWa] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(initialPhone));
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getPublicSettings()
+      .then((s) => {
+        if (s?.adminWhatsapp) setAdminWa(s.adminWhatsapp);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (initialPhone) {
@@ -66,12 +75,14 @@ export default function BillPage() {
       total: order.total_amount,
       etaMinutes: order.delivery_minutes,
       status: order.status,
+      contactPhone: adminWa,
     };
     downloadBill(billData);
   }
 
   const subtotal = order ? order.items.reduce((s, i) => s + i.price * i.qty, 0) : 0;
   const modeLabel = order ? (MODE_META[order.order_mode as keyof typeof MODE_META]?.label ?? order.order_mode) : "";
+  const displayPhone = formatPhoneDisplay(adminWa);
 
   return (
     <main className="min-h-dvh bg-muted/20 py-8 px-4 sm:px-6">
@@ -156,7 +167,7 @@ export default function BillPage() {
               <h1 className="font-serif text-3xl tracking-wide text-primary">HYFRY</h1>
               <p className="text-xs uppercase tracking-widest text-muted-foreground">Snacks &amp; More</p>
               <p className="mt-2 text-xs text-muted-foreground">
-                {SHOP.address} · Phone: {SHOP.phoneDisplay}
+                {SHOP.address} · Phone: {displayPhone}
               </p>
             </div>
 
@@ -242,7 +253,7 @@ export default function BillPage() {
             {/* Footer Notice */}
             <div className="mt-8 border-t border-dashed border-border pt-4 text-center text-xs text-muted-foreground">
               <p className="font-semibold text-foreground">Thank you for ordering with HYFRY! ❤</p>
-              <p className="mt-1">For any queries, please call {SHOP.phoneDisplay} or message us on WhatsApp.</p>
+              <p className="mt-1">For any queries, please call {displayPhone} or message us on WhatsApp.</p>
             </div>
           </div>
         )}
