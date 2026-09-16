@@ -26,6 +26,7 @@ import {
   Bell,
   BellRing,
   BellOff,
+  MessageSquare,
 } from "lucide-react";
 import Image from "next/image";
 import { getCookie, deleteCookie } from "@/lib/device";
@@ -64,6 +65,113 @@ const STATUS_LABEL: Record<string, string> = {
   delivered: "Delivered",
   cancelled: "Declined",
 };
+
+function formatWhatsAppNumber(phone: string): string {
+  let cleaned = phone.replace(/\D/g, "");
+  if (cleaned.startsWith("0") && cleaned.length === 11) {
+    cleaned = cleaned.slice(1);
+  }
+  if (cleaned.length === 10) {
+    cleaned = "91" + cleaned;
+  }
+  return cleaned;
+}
+
+function buildAdminStatusWhatsAppUrl(order: AdminOrder, nextStatus: string): string {
+  const shortId = order.id.slice(0, 8);
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://hyfrycafe.vercel.app";
+  const trackUrl = `${origin}/?track=${encodeURIComponent(order.customer_phone)}`;
+  const billUrl = `${origin}/bill/${order.id}?phone=${encodeURIComponent(order.customer_phone)}`;
+  const itemsList = order.items.map((i) => `• ${i.qty}x ${i.name}`).join("\n");
+  const customerName = order.customer_name || "Valued Customer";
+
+  let body = "";
+
+  if (nextStatus === "confirmed") {
+    body = `Dear ${customerName},
+
+Thank you for your order with HYFRY Cafe! ☕🍔
+
+Your order #${shortId} has been ACCEPTED and confirmed. Our kitchen will start preparing it soon.
+
+📋 Order Summary:
+${itemsList}
+
+💰 Total Amount: ₹${order.total_amount}
+🛵 Mode: ${order.order_mode === "delivery" ? "Delivery" : order.order_mode === "pickup" ? "Pick-up" : "Dine-in"}${
+      order.address && order.order_mode === "delivery" ? `\n📍 Delivery Address: ${order.address}` : ""
+    }
+
+🧾 View/Download Bill:
+${billUrl}
+
+Track your order live:
+${trackUrl}
+
+Thank you for choosing HYFRY Cafe!
+— HYFRY Cafe, Attapur`;
+  } else if (nextStatus === "preparing") {
+    body = `Dear ${customerName},
+
+Update regarding your HYFRY Cafe order #${shortId}:
+
+👨‍🍳 Your order is now BEING PREPARED fresh in our kitchen!
+Our chefs are getting your food ready. We will notify you once it is dispatched.
+
+Track status:
+${trackUrl}
+
+Thank you for your patience!
+— HYFRY Cafe`;
+  } else if (nextStatus === "out_for_delivery") {
+    if (order.order_mode === "delivery") {
+      body = `Dear ${customerName},
+
+🚀 Great news! Your HYFRY Cafe order #${shortId} is OUT FOR DELIVERY!
+
+Our delivery partner is on the way to your address:
+📍 ${order.address || "Your address"}
+
+Please keep your phone reachable.
+
+Track your order:
+${trackUrl}
+
+Enjoy your meal!
+— HYFRY Cafe`;
+    } else {
+      body = `Dear ${customerName},
+
+🎉 Your HYFRY Cafe order #${shortId} is READY!
+
+Your food is packed and ready for you at the cafe counter:
+📍 HYFRY Cafe, Attapur
+Please show Order #${shortId} to collect.
+
+We look forward to serving you!
+— HYFRY Cafe`;
+    }
+  } else if (nextStatus === "delivered") {
+    body = `Dear ${customerName},
+
+Your HYFRY Cafe order #${shortId} has been marked DELIVERED! 🎉
+
+We hope you thoroughly enjoyed your meal. Thank you for dining with us!
+
+We would love to serve you again soon. Have a wonderful day!
+— HYFRY Cafe, Attapur`;
+  } else {
+    body = `Hello ${customerName}, update for your HYFRY order #${shortId}: Status is now ${STATUS_LABEL[nextStatus] ?? nextStatus}.
+
+Track your order:
+${trackUrl}
+
+— HYFRY Cafe`;
+  }
+
+  const cleanPhone = formatWhatsAppNumber(order.customer_phone);
+  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(body)}`;
+}
 
 const EDITABLE_CATEGORIES = MENU_CATEGORIES.filter((c) => c !== "All");
 
@@ -351,6 +459,38 @@ function OrdersTab({
     }
   }
 
+  async function handleAccept(order: AdminOrder) {
+    setError(null);
+    try {
+      await adminAcceptOrder(token, order.id);
+      const waUrl = buildAdminStatusWhatsAppUrl(order, "confirmed");
+      try {
+        window.open(waUrl, "_blank");
+      } catch {
+        // popup fallback
+      }
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Accept failed");
+    }
+  }
+
+  async function handleAdvance(order: AdminOrder, nextStatus: string) {
+    setError(null);
+    try {
+      const advancedTo = (await adminAdvanceStatus(token, order.id)) || nextStatus;
+      const waUrl = buildAdminStatusWhatsAppUrl(order, advancedTo);
+      try {
+        window.open(waUrl, "_blank");
+      } catch {
+        // popup fallback
+      }
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Update failed");
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6">
       {error && (
@@ -376,7 +516,7 @@ function OrdersTab({
               <OrderCard key={o.id} order={o} accent="pending">
                 <div className="flex gap-2">
                   <button
-                    onClick={() => act(() => adminAcceptOrder(token, o.id))}
+                    onClick={() => handleAccept(o)}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-green-600 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
                   >
                     <Check className="h-4 w-4" aria-hidden="true" /> Accept
@@ -408,7 +548,7 @@ function OrdersTab({
                 <OrderCard key={o.id} order={o} accent="active">
                   {flow && (
                     <button
-                      onClick={() => act(() => adminAdvanceStatus(token, o.id))}
+                      onClick={() => handleAdvance(o, flow.next)}
                       className="flex w-full items-center justify-center gap-1.5 rounded-full bg-primary py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                     >
                       {flow.label}
@@ -581,6 +721,24 @@ function OrderCard({
           })}
         </span>
         <span className="font-serif text-xl text-foreground">₹{order.total_amount}</span>
+      </div>
+      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/70 pt-2 text-xs">
+        <a
+          href={buildAdminStatusWhatsAppUrl(order, order.status)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#25D366]/10 px-3 py-1 font-semibold text-[#128C7E] transition-colors hover:bg-[#25D366]/20"
+        >
+          <MessageSquare className="h-3.5 w-3.5" /> WhatsApp Customer
+        </a>
+        <a
+          href={`/bill/${order.id}?phone=${encodeURIComponent(order.customer_phone)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-muted-foreground hover:text-primary underline"
+        >
+          View Bill
+        </a>
       </div>
       <div className="mt-3">{children}</div>
     </article>

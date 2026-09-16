@@ -16,6 +16,8 @@ import {
   RotateCcw,
   Search,
   Download,
+  MessageSquare,
+  ExternalLink,
 } from "lucide-react";
 import Image from "next/image";
 import { useStore } from "@/components/StoreContext";
@@ -59,11 +61,13 @@ export default function CartDrawer() {
     setIdentityPhone,
     refreshTracked,
     menuItems,
+    settings,
   } = useStore();
 
   const [step, setStep] = useState<Step>("cart");
   const [lastOrder, setLastOrder] = useState<TrackedOrder | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
+  const [whatsappUrl, setWhatsappUrl] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState(identityPhone ?? "");
   const [address, setAddress] = useState({ apartment: "", landmark: "" });
@@ -82,6 +86,7 @@ export default function CartDrawer() {
     setStep("cart");
     setOrderId(null);
     setLastOrder(null);
+    setWhatsappUrl(null);
     setError(null);
     setTrackResults(null);
     setLocation(null);
@@ -98,18 +103,27 @@ export default function CartDrawer() {
     if (!mode) return;
     setError(null);
 
-    if (mode === "delivery" && !location) {
-      setError("Please share your location to place a delivery order.");
+    if (!name.trim()) {
+      setError("Please enter your name.");
+      return;
+    }
+    const cleanPhone = phone.trim().replace(/\D/g, "");
+    if (cleanPhone.length < 10) {
+      setError("Please enter a valid 10-digit phone number.");
       return;
     }
     if (!location) {
-      setError("Please share your location so we can confirm you're nearby.");
+      setError("Please share your location to place an order.");
+      return;
+    }
+    if (mode === "delivery" && !estimate) {
+      setError(`You are outside our delivery radius of ${settings.deliveryRadiusKm || 6} km.`);
       return;
     }
     const fullAddress =
       [address.apartment.trim(), address.landmark.trim()].filter(Boolean).join(", Landmark: ") ||
       "";
-    if (mode === "delivery" && fullAddress.length < 10) {
+    if (mode === "delivery" && fullAddress.length < 5) {
       setError("Please enter your apartment/house and landmark.");
       return;
     }
@@ -144,6 +158,40 @@ export default function CartDrawer() {
         created_at: new Date().toISOString(),
         customer_name: name.trim(),
       });
+
+      // Construct WhatsApp draft message for cafe confirmation
+      const itemsSummary = lines
+        .map((l) => `${l.qty}x ${l.item.name}`)
+        .join(", ");
+      const userLocationStr = location?.lat && location?.lng
+        ? `https://maps.google.com/?q=${location.lat},${location.lng}`
+        : "At Store";
+      const landmarksStr = mode === "delivery"
+        ? [address.apartment.trim(), address.landmark.trim()].filter(Boolean).join(", Landmark: ")
+        : mode === "dinein"
+          ? "Dine-in at Cafe"
+          : "Pick-up from Cafe counter";
+      const origin = typeof window !== "undefined" ? window.location.origin : "https://hyfrycafe.vercel.app";
+      const billUrl = `${origin}/bill/${id}?phone=${encodeURIComponent(phone.trim())}`;
+
+      const waMessage = `Hey am ${name.trim()}
+i ordered ${itemsSummary} (Total: ₹${grandTotal})
+from ${userLocationStr}
+landmarks ${landmarksStr}
+and i confirm my order is genuine and i want to proceed with this order
+My Bill: ${billUrl}
+NOTE - READ THIS MSG AND SEND IT`;
+
+      const targetWaUrl = `https://wa.me/919885004060?text=${encodeURIComponent(waMessage)}`;
+      setWhatsappUrl(targetWaUrl);
+
+      // Attempt automatic redirect to WhatsApp
+      try {
+        window.open(targetWaUrl, "_blank");
+      } catch {
+        // Handled in UI if popup blocked
+      }
+
       emptyCart();
       setStep("success");
       refreshTracked();
@@ -251,7 +299,17 @@ export default function CartDrawer() {
                 <> Arriving in ~{lastOrder.delivery_minutes} minutes.</>
               )}
             </p>
-            <div className="mt-2 flex flex-col gap-2">
+            <div className="mt-3 flex w-full max-w-xs flex-col gap-2.5">
+              {whatsappUrl && (
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-center gap-2 rounded-full bg-[#25D366] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90"
+                >
+                  <MessageSquare className="h-4 w-4" /> Send on WhatsApp
+                </a>
+              )}
               <button
                 onClick={handleDownloadBill}
                 className="flex items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
@@ -259,6 +317,16 @@ export default function CartDrawer() {
                 <Download className="h-4 w-4" aria-hidden="true" />
                 Download bill
               </button>
+              {orderId && (
+                <a
+                  href={`/bill/${orderId}?phone=${encodeURIComponent(phone.trim())}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-center gap-1.5 rounded-full border border-border px-5 py-2 text-xs font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" /> View Bill Online
+                </a>
+              )}
               <button
                 onClick={handleClose}
                 className="rounded-full border border-border px-5 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
@@ -521,23 +589,52 @@ export default function CartDrawer() {
                       {error}
                     </p>
                   )}
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => setStep("cart")}
-                      className="rounded-full border border-border px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
-                    >
-                      Back
-                    </button>
-                    <button
-                      onClick={handlePlaceOrder}
-                      disabled={submitting || !location}
-                      className="flex-1 rounded-full bg-primary py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
-                    >
-                      {submitting
-                        ? "Placing order…"
-                        : `Place Order · ₹${grandTotal}`}
-                    </button>
-                  </div>
+                  {(() => {
+                    const fullAddr = [address.apartment.trim(), address.landmark.trim()].filter(Boolean).join(" ");
+                    const isLocationOk = location !== null;
+                    const isRadiusOk = mode !== "delivery" || estimate !== null;
+                    const isAddressOk = mode !== "delivery" || fullAddr.length >= 5;
+                    const isDetailsOk = name.trim().length > 0 && phone.trim().replace(/\D/g, "").length >= 10;
+                    const canPlaceOrder = isLocationOk && isRadiusOk && isAddressOk && isDetailsOk && !submitting;
+
+                    let lockHint = "";
+                    if (!isLocationOk) {
+                      lockHint = "📍 Please share your location to unlock Place Order";
+                    } else if (!isRadiusOk) {
+                      lockHint = `⚠️ You are outside the ${settings.deliveryRadiusKm || 6} km delivery radius`;
+                    } else if (!isDetailsOk) {
+                      lockHint = "Please enter your name and 10-digit mobile number";
+                    } else if (!isAddressOk) {
+                      lockHint = "Please enter your apartment/house & landmark";
+                    }
+
+                    return (
+                      <div className="space-y-2">
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => setStep("cart")}
+                            className="rounded-full border border-border px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
+                          >
+                            Back
+                          </button>
+                          <button
+                            onClick={handlePlaceOrder}
+                            disabled={!canPlaceOrder}
+                            className="flex-1 rounded-full bg-primary py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            {submitting
+                              ? "Placing order…"
+                              : `Place Order · ₹${grandTotal}`}
+                          </button>
+                        </div>
+                        {!canPlaceOrder && lockHint && (
+                          <p className="text-center text-xs font-medium text-muted-foreground">
+                            {lockHint}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>

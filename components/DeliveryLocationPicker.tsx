@@ -45,12 +45,14 @@ export default function DeliveryLocationPicker({
       setTooFar(d);
       setEst(null);
       onEstimate(null);
+      onLocationResolved(null);
       return;
     }
     setTooFar(null);
     const e = estimateDelivery(d, sub);
     setEst(e);
     onEstimate(e);
+    onLocationResolved(picked);
   }
 
   const fetchPosition = useCallback(() => {
@@ -65,7 +67,6 @@ export default function DeliveryLocationPicker({
           accuracy: pos.coords.accuracy,
         };
         setLoc(picked);
-        onLocationResolved(picked);
         evaluate(picked, subtotal);
         setLocating(false);
       },
